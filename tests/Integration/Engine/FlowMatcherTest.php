@@ -69,3 +69,26 @@ test('inactive flow skipped', function (): void {
     $ctx = new Context('1.1.1.1', 'curl', 'fmatch', time());
     expect($this->matcher->match($this->camp->id, $ctx))->toBeNull();
 });
+
+test('zero-weight flow receives no traffic when another matching flow has full weight', function (): void {
+    $this->flows->create($this->camp->id, [
+        'name' => 'Zero weight',
+        'filters' => [],
+        'target_type' => 'none',
+        'schema_id' => 2,
+        'weight' => 0,
+        'is_active' => '1',
+    ]);
+    $this->flows->create($this->camp->id, [
+        'name' => 'Full weight',
+        'filters' => [],
+        'target_type' => 'none',
+        'schema_id' => 2,
+        'weight' => 100,
+        'is_active' => '1',
+    ]);
+
+    $ctx = new Context('1.1.1.1', 'curl', 'fmatch', time());
+
+    expect($this->matcher->match($this->camp->id, $ctx)?->name)->toBe('Full weight');
+});
