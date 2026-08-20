@@ -110,7 +110,7 @@ test('enqueue returns 0 for offer with no postback URLs', function (): void {
     expect($count)->toBe(0);
 });
 
-test('enqueue skips identical events but accepts changed event data', function (): void {
+test('enqueue skips a repeat of one revision but ships the next one', function (): void {
     $vars = [
         'click_id' => $this->clickId,
         'payout' => '5.50',
@@ -119,11 +119,13 @@ test('enqueue skips identical events but accepts changed event data', function (
         'currency' => 'USD',
     ];
 
-    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars))->toBe(2);
-    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars))->toBe(0);
+    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars, 0))->toBe(2);
+    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars, 0))->toBe(0);
 
-    $vars['payout'] = '7.00';
-    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars))->toBe(2);
+    // Same values, next revision. This is the approved → rejected → approved
+    // case seen from the outbox: the payload repeats but the event does not,
+    // and the partner has to hear about it.
+    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars, 1))->toBe(2);
     expect((int)$this->db->fetchScalar('SELECT count(*) FROM core.postback_deliveries'))->toBe(4);
 });
 

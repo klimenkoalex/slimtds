@@ -35,10 +35,16 @@ final class PostbackOutbox
     /**
      * Enqueue one delivery row per postback URL defined on the offer.
      *
-     * @param  array<string,string|null> $vars  click_id, payout, status, external_id, currency
+     * @param  array<string,string|null> $vars      click_id, payout, status, external_id, currency
+     * @param  int                       $revision  conversion revision this delivery reports;
+     *                                              the conversion bumps it only when its data
+     *                                              actually changed, so a retry of an unchanged
+     *                                              postback repeats a key and is dropped, while
+     *                                              a state the conversion held before and holds
+     *                                              again is a new event and still goes out
      * @return int  number of rows inserted (0 when offer has no postback URLs)
      */
-    public function enqueue(string $conversionId, string $offerId, array $vars): int
+    public function enqueue(string $conversionId, string $offerId, array $vars, int $revision = 0): int
     {
         $offer = $this->offers->findById($offerId);
         if ($offer === null || $offer->postbackUrls === []) {
@@ -59,24 +65,26 @@ final class PostbackOutbox
                 [
                     'conversion_id' => $conversionId,
                     'target_url' => $url,
-                    'event_key' => $this->eventKey($conversionId, $url, $vars),
+                    'event_key' => $this->eventKey($conversionId, $url, $revision),
                 ],
             );
         }
         return $count;
     }
 
-    /** @param array<string,string|null> $vars */
-    private function eventKey(string $conversionId, string $url, array $vars): string
+    /**
+     * Name the delivery so an identical retry repeats the name.
+     *
+     * Keyed on the conversion revision, not on the payout/status values it
+     * carries. A content key cannot tell a retry from a return: approved →
+     * rejected → approved produces the first key a second time, and the
+     * partner never hears that the conversion came back. The revision only
+     * moves when the conversion data actually changed, so it separates those
+     * two cases and a value the conversion held before stays deliverable.
+     */
+    private function eventKey(string $conversionId, string $url, int $revision): string
     {
-        return hash('sha256', implode("\x1f", [
-            $conversionId,
-            $url,
-            (string)($vars['payout'] ?? ''),
-            (string)($vars['status'] ?? ''),
-            (string)($vars['external_id'] ?? ''),
-            (string)($vars['currency'] ?? ''),
-        ]));
+        return hash('sha256', implode("\x1f", [$conversionId, $url, (string)$revision]));
     }
 
     /**

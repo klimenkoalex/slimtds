@@ -197,7 +197,10 @@ final class PostbackController
         );
         $updated = $existing > 0;
 
-        // UPSERT conversion — RETURNING id so we can enqueue outbound postbacks
+        // UPSERT conversion — RETURNING id + revision so we can enqueue outbound
+        // postbacks. `revision` moves only when the reported data really
+        // changed: it is what tells an idle retry apart from a genuine update,
+        // and the outbox names its delivery rows by it.
         $convRow = $this->db->fetchOne(
             <<<'SQL'
                 INSERT INTO core.conversions
@@ -211,8 +214,13 @@ final class PostbackController
                     external_id = EXCLUDED.external_id,
                     source_ip   = EXCLUDED.source_ip,
                     raw_query   = EXCLUDED.raw_query,
-                    updated_at  = now()
-                RETURNING id
+                    updated_at  = now(),
+                    revision    = conversions.revision + CASE
+                        WHEN (conversions.payout, conversions.status, conversions.external_id)
+                             IS DISTINCT FROM (EXCLUDED.payout, EXCLUDED.status, EXCLUDED.external_id)
+                        THEN 1 ELSE 0
+                    END
+                RETURNING id, revision
             SQL,
             [
                 'click_id'    => $subid,
@@ -235,7 +243,7 @@ final class PostbackController
                 'status'      => $status,
                 'external_id' => $externalId ?? '',
                 'currency'    => $offer->currency,
-            ]);
+            ], (int)$convRow['revision']);
         }
 
         if ($this->tg->isConfigured() && $this->settings->getBool('notif_conv_click_enabled', true)) {
