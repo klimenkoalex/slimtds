@@ -47,8 +47,8 @@ beforeEach(function (): void {
     // Insert a click row directly for the current month partition
     // visitor_uuid and ip are NOT NULL
     $pdo->exec(
-        "INSERT INTO stats.clicks (id, campaign_id, offer_id, visitor_uuid, ip)
-         VALUES (uuidv7(), '{$this->camp->id}', '{$this->offer->id}', gen_random_uuid()::uuid, '1.1.1.1')",
+        "INSERT INTO stats.clicks (id, campaign_id, visitor_uuid, ip)
+         VALUES (uuidv7(), '{$this->camp->id}', gen_random_uuid()::uuid, '1.1.1.1')",
     );
 });
 
@@ -168,4 +168,25 @@ test('offer token rejects a click attributed to a different offer', function ():
         'SELECT count(*) FROM core.conversions WHERE click_id = :click_id',
         ['click_id' => $cid],
     ))->toBe(0);
+});
+
+test('offer token still accepts a click that was never attributed to an offer', function (): void {
+    // Trash-fallthrough clicks carry no offer_id. Upstream credits them to the
+    // token's offer; the mismatch guard must not turn that into a rejection,
+    // or every conversion on an unattributed click is lost.
+    $cid = clickId($this);
+
+    $resp = ($this->ctrl)(pbRequest([
+        'subid' => $cid,
+        'token' => $this->offer->postbackToken,
+        'payout' => '5.50',
+    ]), new Response());
+
+    expect($resp->getStatusCode())->toBe(200);
+    $row = $this->db->fetchOne(
+        'SELECT offer_id FROM core.conversions WHERE click_id = :click_id',
+        ['click_id' => $cid],
+    );
+    expect($row)->not->toBeNull();
+    expect($row['offer_id'])->toBe($this->offer->id);
 });
