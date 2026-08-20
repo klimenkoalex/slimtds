@@ -20,7 +20,7 @@
     root * /app/public
     encode zstd gzip
 
-    @static path /assets/* /p.js /favicon.ico /robots.txt
+    @static path /assets/* /favicon.ico /robots.txt
     handle @static {
         file_server
     }
