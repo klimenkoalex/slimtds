@@ -47,8 +47,8 @@ beforeEach(function (): void {
     // Insert a click row directly for the current month partition
     // visitor_uuid and ip are NOT NULL
     $pdo->exec(
-        "INSERT INTO stats.clicks (id, campaign_id, visitor_uuid, ip)
-         VALUES (uuidv7(), '{$this->camp->id}', gen_random_uuid()::uuid, '1.1.1.1')",
+        "INSERT INTO stats.clicks (id, campaign_id, offer_id, visitor_uuid, ip)
+         VALUES (uuidv7(), '{$this->camp->id}', '{$this->offer->id}', gen_random_uuid()::uuid, '1.1.1.1')",
     );
 });
 
@@ -143,4 +143,29 @@ test('shared offer accepts postback for click from any campaign', function (): v
     expect($resp->getStatusCode())->toBe(200);
     $row = $this->db->fetchOne('SELECT campaign_id FROM core.conversions WHERE click_id = :cid', ['cid' => $cid]);
     expect($row['campaign_id'])->toBe($this->camp->id); // conversion attributed to click's campaign
+});
+
+test('offer token rejects a click attributed to a different offer', function (): void {
+    $cid = clickId($this);
+    $actualClickOffer = $this->oRepo->create([
+        'name'      => 'Actual Click Offer',
+        'url'       => 'https://actual-offer.example/',
+        'is_active' => '1',
+    ]);
+    $this->db->execute(
+        'UPDATE stats.clicks SET offer_id = :offer_id WHERE id = :click_id',
+        ['offer_id' => $actualClickOffer->id, 'click_id' => $cid],
+    );
+
+    $resp = ($this->ctrl)(pbRequest([
+        'subid' => $cid,
+        'token' => $this->offer->postbackToken,
+        'payout' => '9.00',
+    ]), new Response());
+
+    expect($resp->getStatusCode())->toBe(409);
+    expect((int)$this->db->fetchScalar(
+        'SELECT count(*) FROM core.conversions WHERE click_id = :click_id',
+        ['click_id' => $cid],
+    ))->toBe(0);
 });

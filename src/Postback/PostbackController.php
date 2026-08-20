@@ -165,6 +165,10 @@ final class PostbackController
 
         $campaignId = (string)$clickRow['campaign_id'];
 
+        if ($tokenScope === 'offer' && (empty($clickRow['offer_id']) || (string)$clickRow['offer_id'] !== $offer->id)) {
+            return $this->json($response, ['ok' => false, 'error' => 'token/click offer mismatch'], 409);
+        }
+
         // Campaign-token: pull offer from the click. Click without an offer
         // (trash-fallthrough) can't be attributed — there's no destination
         // offer to credit, so we 422.
