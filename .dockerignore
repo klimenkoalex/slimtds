@@ -1,3 +1,6 @@
 # Landing/docs live in the slimtds-site submodule mounted at site/ on the demo
 # VPS only. Exclude it so prod images (vendor stage COPY . ./) never ship it.
 site/
+
+# Runtime configuration is injected by Docker Compose and must never be baked into an image.
+.env
