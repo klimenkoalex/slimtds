@@ -48,18 +48,35 @@ final class PostbackOutbox
         $count = 0;
         foreach ($offer->postbackUrls as $template) {
             $url = $this->expand($template, $vars);
-            $this->db->execute(
+            $count += $this->db->execute(
                 <<<'SQL'
                     INSERT INTO core.postback_deliveries
-                        (conversion_id, target_url, next_attempt_at)
+                        (conversion_id, target_url, event_key, next_attempt_at)
                     VALUES
-                        (:conversion_id, :target_url, now())
+                        (:conversion_id, :target_url, :event_key, now())
+                    ON CONFLICT (event_key) DO NOTHING
                 SQL,
-                ['conversion_id' => $conversionId, 'target_url' => $url],
+                [
+                    'conversion_id' => $conversionId,
+                    'target_url' => $url,
+                    'event_key' => $this->eventKey($conversionId, $url, $vars),
+                ],
             );
-            $count++;
         }
         return $count;
+    }
+
+    /** @param array<string,string|null> $vars */
+    private function eventKey(string $conversionId, string $url, array $vars): string
+    {
+        return hash('sha256', implode("\x1f", [
+            $conversionId,
+            $url,
+            (string)($vars['payout'] ?? ''),
+            (string)($vars['status'] ?? ''),
+            (string)($vars['external_id'] ?? ''),
+            (string)($vars['currency'] ?? ''),
+        ]));
     }
 
     /**

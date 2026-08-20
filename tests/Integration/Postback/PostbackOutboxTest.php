@@ -110,6 +110,23 @@ test('enqueue returns 0 for offer with no postback URLs', function (): void {
     expect($count)->toBe(0);
 });
 
+test('enqueue skips identical events but accepts changed event data', function (): void {
+    $vars = [
+        'click_id' => $this->clickId,
+        'payout' => '5.50',
+        'status' => 'approved',
+        'external_id' => 'EXT123',
+        'currency' => 'USD',
+    ];
+
+    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars))->toBe(2);
+    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars))->toBe(0);
+
+    $vars['payout'] = '7.00';
+    expect($this->outbox->enqueue($this->conversionId, $this->offer->id, $vars))->toBe(2);
+    expect((int)$this->db->fetchScalar('SELECT count(*) FROM core.postback_deliveries'))->toBe(4);
+});
+
 test('tick marks delivery as delivered when target returns 2xx', function (): void {
     // Check if slimtds.local is reachable from the app container
     $root = dirname(__DIR__, 3);
@@ -125,8 +142,8 @@ test('tick marks delivery as delivered when target returns 2xx', function (): vo
 
     // Insert a delivery row pointing at the health endpoint
     $this->db->execute(
-        "INSERT INTO core.postback_deliveries (conversion_id, target_url, next_attempt_at)
-         VALUES (:conv, 'https://slimtds.local/__health', now())",
+        "INSERT INTO core.postback_deliveries (conversion_id, target_url, event_key, next_attempt_at)
+         VALUES (:conv, 'https://slimtds.local/__health', 'test-success', now())",
         ['conv' => $this->conversionId],
     );
 
@@ -146,8 +163,8 @@ test('tick marks delivery as delivered when target returns 2xx', function (): vo
 test('tick increments attempts and schedules retry on 5xx', function (): void {
     // Point at a URL that will definitely fail (unreachable)
     $this->db->execute(
-        "INSERT INTO core.postback_deliveries (conversion_id, target_url, next_attempt_at)
-         VALUES (:conv, 'http://192.0.2.1/nonexistent', now())",
+        "INSERT INTO core.postback_deliveries (conversion_id, target_url, event_key, next_attempt_at)
+         VALUES (:conv, 'http://192.0.2.1/nonexistent', 'test-retry', now())",
         ['conv' => $this->conversionId],
     );
 
