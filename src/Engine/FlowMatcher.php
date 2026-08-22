@@ -22,7 +22,7 @@ final class FlowMatcher
     {
         $flows = $this->cachedFlows($campaignId);
         foreach ($flows as $flow) {
-            if (!$flow->isActive) continue;
+            if (!$flow->isActive || $flow->weight <= 0) continue;
             $predicate = $this->compiler->compile($flow->filters);
             if ($predicate($ctx)) {
                 $ctx->matchedFlowId = $flow->id;
