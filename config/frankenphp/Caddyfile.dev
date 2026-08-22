@@ -19,8 +19,14 @@
         file_server
     }
 
+    # Same as production: without an explicit handle, `php_server` serves the
+    # built p.js off disk and the sample-rate prefix never appears. Dev had the
+    # path out of @static already and was broken all the same.
     @pjs path /p.js
-    header @pjs Access-Control-Allow-Origin *
+    handle @pjs {
+        rewrite * /index.php
+        php
+    }
 
     php_server
 }

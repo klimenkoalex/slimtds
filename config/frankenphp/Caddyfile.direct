@@ -13,13 +13,20 @@
     root * /app/public
     encode zstd gzip
 
-    @static path /assets/* /p.js /favicon.ico /robots.txt
+    @static path /assets/* /favicon.ico /robots.txt
     handle @static {
         file_server
     }
 
+    # p.js is a build artefact sitting in the web root, so `php_server` would
+    # serve it straight off disk via its own try_files/file_server pair and
+    # ScriptController — the only thing that prefixes the configured
+    # rrweb_sample_rate — would never run. Hand the path to PHP explicitly.
     @pjs path /p.js
-    header @pjs Access-Control-Allow-Origin *
+    handle @pjs {
+        rewrite * /index.php
+        php
+    }
 
     php_server
 }
