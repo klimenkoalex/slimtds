@@ -165,6 +165,18 @@ final class PostbackController
 
         $campaignId = (string)$clickRow['campaign_id'];
 
+        // Offer-token: the token names an offer, so a click that was attributed
+        // to a *different* offer cannot be credited to it — that would write the
+        // conversion against the wrong partner. A click with no offer at all is
+        // not a mismatch: it is the trash-fallthrough case, which an offer token
+        // has always been allowed to claim, so it stays accepted.
+        if ($tokenScope === 'offer'
+            && !empty($clickRow['offer_id'])
+            && (string)$clickRow['offer_id'] !== $offer->id
+        ) {
+            return $this->json($response, ['ok' => false, 'error' => 'token/click offer mismatch'], 409);
+        }
+
         // Campaign-token: pull offer from the click. Click without an offer
         // (trash-fallthrough) can't be attributed — there's no destination
         // offer to credit, so we 422.

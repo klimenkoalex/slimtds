@@ -170,3 +170,49 @@ test('shared offer accepts postback for click from any campaign', function (): v
     $row = $this->db->fetchOne('SELECT campaign_id FROM core.conversions WHERE click_id = :cid', ['cid' => $cid]);
     expect($row['campaign_id'])->toBe($this->camp->id); // conversion attributed to click's campaign
 });
+
+test('offer token rejects a click attributed to a different offer', function (): void {
+    $cid = clickId($this);
+    $actualClickOffer = $this->oRepo->create([
+        'name'      => 'Actual Click Offer',
+        'url'       => 'https://actual-offer.example/',
+        'is_active' => '1',
+    ]);
+    $this->db->execute(
+        'UPDATE stats.clicks SET offer_id = :offer_id WHERE id = :click_id',
+        ['offer_id' => $actualClickOffer->id, 'click_id' => $cid],
+    );
+
+    $resp = ($this->ctrl)(pbRequest([
+        'subid' => $cid,
+        'token' => $this->offer->postbackToken,
+        'payout' => '9.00',
+    ]), new Response());
+
+    expect($resp->getStatusCode())->toBe(409);
+    expect((int)$this->db->fetchScalar(
+        'SELECT count(*) FROM core.conversions WHERE click_id = :click_id',
+        ['click_id' => $cid],
+    ))->toBe(0);
+});
+
+test('offer token still accepts a click that was never attributed to an offer', function (): void {
+    // Trash-fallthrough clicks carry no offer_id. Upstream credits them to the
+    // token's offer; the mismatch guard must not turn that into a rejection,
+    // or every conversion on an unattributed click is lost.
+    $cid = clickId($this);
+
+    $resp = ($this->ctrl)(pbRequest([
+        'subid' => $cid,
+        'token' => $this->offer->postbackToken,
+        'payout' => '5.50',
+    ]), new Response());
+
+    expect($resp->getStatusCode())->toBe(200);
+    $row = $this->db->fetchOne(
+        'SELECT offer_id FROM core.conversions WHERE click_id = :click_id',
+        ['click_id' => $cid],
+    );
+    expect($row)->not->toBeNull();
+    expect($row['offer_id'])->toBe($this->offer->id);
+});
