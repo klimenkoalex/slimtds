@@ -170,3 +170,80 @@ test('shared offer accepts postback for click from any campaign', function (): v
     $row = $this->db->fetchOne('SELECT campaign_id FROM core.conversions WHERE click_id = :cid', ['cid' => $cid]);
     expect($row['campaign_id'])->toBe($this->camp->id); // conversion attributed to click's campaign
 });
+
+test('identical postback retry enqueues one outbound delivery', function (): void {
+    $cid = clickId($this);
+    $callbackOffer = $this->oRepo->create([
+        'name'          => 'Callback Offer',
+        'url'           => 'https://callback-offer.example/',
+        'is_active'     => '1',
+        'postback_urls' => ['https://partner.example/postback?click_id={click_id}'],
+    ]);
+    $this->db->execute(
+        'UPDATE stats.clicks SET offer_id = :offer_id WHERE id = :click_id',
+        ['offer_id' => $callbackOffer->id, 'click_id' => $cid],
+    );
+    $params = [
+        'subid' => $cid,
+        'token' => $callbackOffer->postbackToken,
+        'payout' => '5.50',
+        'status' => 'approved',
+        'external_id' => 'partner-event-42',
+    ];
+
+    $first = ($this->ctrl)(pbRequest($params), new Response());
+    $retry = ($this->ctrl)(pbRequest($params), new Response());
+
+    expect($first->getStatusCode())->toBe(200)
+        ->and($retry->getStatusCode())->toBe(200);
+    expect((int)$this->db->fetchScalar(
+        <<<'SQL'
+            SELECT count(*)
+            FROM core.postback_deliveries
+            WHERE conversion_id = (
+                SELECT id FROM core.conversions WHERE click_id = :click_id
+            )
+        SQL,
+        ['click_id' => $cid],
+    ))->toBe(1);
+});
+
+test('a conversion that is rejected and approved again reaches the partner three times', function (): void {
+    // Deduplication must not swallow a returning state. Keying deliveries on
+    // the reported values alone makes the third postback repeat the first key
+    // and vanish, and the partner never learns the conversion came back.
+    $cid = clickId($this);
+    $callbackOffer = $this->oRepo->create([
+        'name'          => 'Callback Offer',
+        'url'           => 'https://callback-offer.example/',
+        'is_active'     => '1',
+        'postback_urls' => ['https://partner.example/postback?click_id={click_id}'],
+    ]);
+    $this->db->execute(
+        'UPDATE stats.clicks SET offer_id = :offer_id WHERE id = :click_id',
+        ['offer_id' => $callbackOffer->id, 'click_id' => $cid],
+    );
+    $send = function (string $status) use ($cid, $callbackOffer): int {
+        return ($this->ctrl)(pbRequest([
+            'subid' => $cid,
+            'token' => $callbackOffer->postbackToken,
+            'payout' => '5.50',
+            'status' => $status,
+        ]), new Response())->getStatusCode();
+    };
+
+    expect($send('approved'))->toBe(200)
+        ->and($send('rejected'))->toBe(200)
+        ->and($send('approved'))->toBe(200);
+
+    expect((int)$this->db->fetchScalar(
+        <<<'SQL'
+            SELECT count(*)
+            FROM core.postback_deliveries
+            WHERE conversion_id = (
+                SELECT id FROM core.conversions WHERE click_id = :click_id
+            )
+        SQL,
+        ['click_id' => $cid],
+    ))->toBe(3);
+});
